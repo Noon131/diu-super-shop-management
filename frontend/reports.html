@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sales Report | DIU Super Shop</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main>
+    <div class="page-head">
+      <div><h1>Sales report</h1><p>Same figures as the queries in <code>database/04_reports.sql</code></p></div>
+      <div class="toolbar" style="margin:0">
+        <input type="date" id="from"> <input type="date" id="to">
+        <button class="ghost" id="csv">Export CSV</button>
+      </div>
+    </div>
+
+    <section class="grid kpis">
+      <div class="card kpi blue"><div class="label">Net sales</div><div class="value" id="net"></div></div>
+      <div class="card kpi green"><div class="label">Invoices</div><div class="value" id="inv"></div></div>
+      <div class="card kpi orange"><div class="label">Gross profit</div><div class="value" id="profit"></div></div>
+      <div class="card kpi red"><div class="label">Discounts given</div><div class="value" id="disc"></div></div>
+    </section>
+
+    <section class="grid two" style="margin-top:18px">
+      <div class="card"><h2>Revenue by category</h2><div class="bars" id="by-cat"></div></div>
+      <div class="card"><h2>Payment methods</h2><div class="bars" id="by-method"></div></div>
+    </section>
+
+    <section class="grid two" style="margin-top:18px">
+      <div class="card">
+        <h2>Top 10 products</h2>
+        <table><thead><tr><th>Product</th><th class="num">Units</th><th class="num">Revenue</th><th class="num">Profit</th></tr></thead>
+        <tbody id="top"></tbody></table>
+      </div>
+      <div class="card">
+        <h2>Cashier performance</h2>
+        <table><thead><tr><th>Name</th><th class="num">Invoices</th><th class="num">Sales</th></tr></thead>
+        <tbody id="staff"></tbody></table>
+        <h2 style="margin-top:22px">Busiest hours</h2>
+        <div class="columns" id="hours" style="height:120px"></div>
+        <div class="axis"><span>9 AM</span><span>9 PM</span></div>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+renderShell("Sales Report");
+const $ = id => document.getElementById(id);
+const dates = db.invoices.map(i => i.date.slice(0, 10)).sort();
+$("from").value = dates[0]; $("to").value = dates.at(-1);
+
+function sumBy(list, key, val) {
+  const m = new Map();
+  list.forEach(x => m.set(key(x), (m.get(key(x)) || 0) + val(x)));
+  return [...m].sort((a, b) => b[1] - a[1]);
+}
+
+function bars(el, pairs) {
+  const max = Math.max(...pairs.map(p => p[1]), 1);
+  $(el).innerHTML = pairs.map(([k, v]) => `
+    <div class="bar"><span>${esc(k)}</span><div class="track"><div class="fill" style="width:0" data-w="${(v / max) * 100}"></div></div>
+    <span class="amt">${tk(v)}</span></div>`).join("");
+  requestAnimationFrame(() => $(el).querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%"));
+}
+
+let current = [];
+function render() {
+  const from = $("from").value, to = $("to").value + "T23:59";
+  const invs = db.invoices.filter(i => i.date >= from && i.date <= to);
+  const ids = new Set(invs.map(i => i.id));
+  const items = db.items.filter(it => ids.has(it.invoice));
+  const prod = id => byId(db.products, id);
+
+  const profit = items.reduce((s, it) => s + it.qty * (it.price - prod(it.product).cost), 0);
+  $("net").textContent = tk(invs.reduce((s, i) => s + i.total, 0));
+  $("inv").textContent = invs.length;
+  $("profit").textContent = tk(profit);
+  $("disc").textContent = tk(invs.reduce((s, i) => s + i.discount, 0));
+
+  bars("by-cat", sumBy(items, it => category(prod(it.product).category_id), it => it.qty * it.price));
+  bars("by-method", sumBy(invs, i => i.method, i => i.total));
+
+  const top = new Map();
+  items.forEach(it => {
+    const r = top.get(it.product) || { units: 0, rev: 0, profit: 0 };
+    r.units += it.qty; r.rev += it.qty * it.price; r.profit += it.qty * (it.price - prod(it.product).cost);
+    top.set(it.product, r);
+  });
+  current = [...top].sort((a, b) => b[1].units - a[1].units || b[1].rev - a[1].rev);
+  $("top").innerHTML = current.slice(0, 10).map(([id, r]) =>
+    `<tr><td>${esc(prod(id).name)}</td><td class="num">${r.units}</td><td class="num">${tk(r.rev)}</td><td class="num">${tk(r.profit)}</td></tr>`).join("")
+    || '<tr><td colspan="4" class="empty">No sales in this period</td></tr>';
+
+  $("staff").innerHTML = db.employees.filter(e => e.role !== "Storekeeper").map(e => {
+    const mine = invs.filter(i => i.employee === e.id);
+    return [e, mine.length, mine.reduce((s, i) => s + i.total, 0)];
+  }).sort((a, b) => b[2] - a[2]).map(([e, n, s]) =>
+    `<tr><td>${esc(e.name)} <small style="color:var(--muted)">${e.role}</small></td><td class="num">${n}</td><td class="num">${tk(s)}</td></tr>`).join("");
+
+  const hours = Array(13).fill(0);
+  invs.forEach(i => { const h = +i.date.slice(11, 13); if (h >= 9 && h <= 21) hours[h - 9]++; });
+  const hm = Math.max(...hours, 1);
+  $("hours").innerHTML = hours.map((n, k) => `<div class="col" style="height:${(n / hm) * 100}%" data-tip="${k + 9}:00 · ${n} invoices"></div>`).join("");
+}
+
+$("csv").onclick = () => {
+  const rows = [["Product", "Units", "Revenue", "Profit"],
+    ...current.map(([id, r]) => [byId(db.products, id).name, r.units, r.rev.toFixed(2), r.profit.toFixed(2)])];
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `sales-report_${$("from").value}_${$("to").value}.csv`; a.click();
+};
+$("from").onchange = $("to").onchange = render;
+render();
+</script>
+</body>
+</html>

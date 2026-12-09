@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Billing | DIU Super Shop</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main>
+    <div class="page-head">
+      <div><h1>Billing counter</h1><p>Click a product to add it to the bill</p></div>
+    </div>
+
+    <div class="pos">
+      <section class="card">
+        <div class="toolbar">
+          <input type="search" id="q" placeholder="Search product...">
+          <select id="cat"><option value="">All categories</option></select>
+        </div>
+        <div class="products" id="products"></div>
+      </section>
+
+      <section class="card">
+        <h2>Current bill</h2>
+        <div class="form-grid" style="margin-bottom:10px">
+          <label>Customer <select id="customer"></select></label>
+          <label>Cashier <select id="cashier"></select></label>
+          <label>Payment <select id="method"><option>Cash</option><option>Card</option><option>bKash</option><option>Nagad</option></select></label>
+        </div>
+        <div id="cart"></div>
+        <div class="totals" id="totals"></div>
+        <div style="display:flex;gap:10px;margin-top:14px">
+          <button class="ghost" id="clear">Clear</button>
+          <button id="checkout" style="flex:1">Complete sale</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="modal" id="modal"><div class="receipt" id="receipt"></div></div>
+
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+renderShell("Billing");
+const cart = new Map();   // product id -> qty
+const $ = id => document.getElementById(id);
+
+$("cat").insertAdjacentHTML("beforeend", db.categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join(""));
+$("customer").innerHTML = db.customers.map(c =>
+  `<option value="${c.id}">${esc(c.name)}${c.member ? " ★" : ""}</option>`).join("");
+$("cashier").innerHTML = db.employees.filter(e => e.role !== "Storekeeper").map(e =>
+  `<option value="${e.id}">${esc(e.name)}</option>`).join("");
+
+function renderProducts() {
+  const term = $("q").value.trim().toLowerCase();
+  $("products").innerHTML = db.products
+    .filter(p => (!term || p.name.toLowerCase().includes(term) || p.sku.toLowerCase().includes(term)) &&
+                 (!$("cat").value || p.category_id === +$("cat").value))
+    .map(p => {
+      const left = p.stock - (cart.get(p.id) || 0);
+      return `<div class="tile ${left <= 0 ? "disabled" : ""}" onclick="add(${p.id})">
+        <div class="name">${esc(p.name)}</div>
+        <div class="meta">${esc(p.sku)} · ${left} left</div>
+        <div class="price">${tk(p.price)}</div></div>`;
+    }).join("");
+}
+
+function lines() {
+  return [...cart].map(([id, qty]) => { const p = byId(db.products, id); return { p, qty, price: p.price }; });
+}
+
+function renderCart() {
+  const ls = lines();
+  $("cart").innerHTML = ls.length ? ls.map(l => `
+    <div class="cart-line">
+      <span>${esc(l.p.name)}</span>
+      <input type="number" min="1" max="${l.p.stock}" value="${l.qty}" onchange="setQty(${l.p.id}, this.value)">
+      <span class="num">${tk(l.qty * l.price)}</span>
+      <button class="small danger" onclick="setQty(${l.p.id}, 0)">✕</button>
+    </div>`).join("") : '<div class="empty">No items yet</div>';
+
+  const member = byId(db.customers, +$("customer").value)?.member;
+  const t = priceInvoice(ls, member);
+  $("totals").innerHTML = `
+    <div><span>Subtotal</span><span>${tk(t.subtotal)}</span></div>
+    <div><span>Member discount (5%)</span><span>− ${tk(t.discount)}</span></div>
+    <div><span>VAT (5%)</span><span>${tk(t.vat)}</span></div>
+    <div class="grand"><span>Total</span><span>${tk(t.total)}</span></div>`;
+  $("checkout").disabled = !ls.length;
+  renderProducts();
+}
+
+function add(id) {
+  const p = byId(db.products, id), now = cart.get(id) || 0;
+  if (now >= p.stock) return toast("Not enough stock");
+  cart.set(id, now + 1); renderCart();
+}
+
+function setQty(id, v) {
+  const p = byId(db.products, id); let n = parseInt(v, 10) || 0;
+  if (n > p.stock) { n = p.stock; toast(`Only ${p.stock} in stock`); }
+  n > 0 ? cart.set(id, n) : cart.delete(id);
+  renderCart();
+}
+
+$("checkout").onclick = () => {
+  const ls = lines(), cust = byId(db.customers, +$("customer").value);
+  const t = priceInvoice(ls, cust.member);
+  const inv = {
+    id: Math.max(...db.invoices.map(i => i.id)) + 1, customer: cust.id, employee: +$("cashier").value,
+    date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16),
+    subtotal: t.subtotal, discount: t.discount, vat: t.vat, total: t.total, method: $("method").value
+  };
+  db.invoices.push(inv);
+  ls.forEach(l => { db.items.push({ invoice: inv.id, product: l.p.id, qty: l.qty, price: l.price }); l.p.stock -= l.qty; });
+  if (cust.member || cust.id !== 1) cust.points += Math.floor((t.subtotal - t.discount) / 100);
+  Store.save(db);
+  showReceipt(inv, ls, cust);
+  cart.clear(); renderCart();
+};
+
+function showReceipt(inv, ls, cust) {
+  $("receipt").innerHTML = `
+    <h3>DIU SUPER SHOP</h3>
+    <div class="center">Daffodil Smart City, Ashulia<br>Invoice #${inv.id} · ${inv.date.replace("T", " ")}</div><hr>
+    <div>Customer: ${esc(cust.name)}</div><div>Cashier: ${esc(byId(db.employees, inv.employee).name)}</div><hr>
+    ${ls.map(l => `<div class="row"><span>${esc(l.p.name)} x${l.qty}</span><span>${(l.qty * l.price).toFixed(2)}</span></div>`).join("")}
+    <hr>
+    <div class="row"><span>Subtotal</span><span>${inv.subtotal.toFixed(2)}</span></div>
+    <div class="row"><span>Discount</span><span>-${inv.discount.toFixed(2)}</span></div>
+    <div class="row"><span>VAT 5%</span><span>${inv.vat.toFixed(2)}</span></div>
+    <div class="row"><b>TOTAL</b><b>${inv.total.toFixed(2)} Tk</b></div>
+    <div class="row"><span>Paid by</span><span>${inv.method}</span></div><hr>
+    <div class="center">Thank you for shopping with us!</div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="ghost" style="flex:1" onclick="window.print()">Print</button>
+      <button style="flex:1" onclick="document.getElementById('modal').classList.remove('open')">Done</button>
+    </div>`;
+  $("modal").classList.add("open");
+}
+
+$("clear").onclick = () => { cart.clear(); renderCart(); };
+$("customer").onchange = renderCart;
+$("q").oninput = renderProducts; $("cat").onchange = renderProducts;
+renderCart();
+</script>
+</body>
+</html>

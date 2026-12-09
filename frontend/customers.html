@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customers | DIU Super Shop</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main>
+    <div class="page-head">
+      <div><h1>Customers</h1><p>DIU members get 5% off and earn 1 point per 100 Tk</p></div>
+    </div>
+    <section class="card" style="margin-bottom:18px">
+      <h2>Register customer</h2>
+      <form id="add" class="form-grid">
+        <label>Name <input name="name" required></label>
+        <label>Phone <input name="phone" required pattern="01[3-9][0-9]{8}" placeholder="01XXXXXXXXX"></label>
+        <label>DIU member <select name="member"><option value="1">Yes</option><option value="0">No</option></select></label>
+        <label>&nbsp;<button>Register</button></label>
+      </form>
+    </section>
+    <section class="card">
+      <div class="toolbar"><input type="search" id="q" placeholder="Search name or phone..."></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Phone</th><th>Type</th><th class="num">Visits</th><th class="num">Spent</th><th class="num">Points</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+renderShell("Customers");
+function render() {
+  const term = document.getElementById("q").value.trim().toLowerCase();
+  document.getElementById("rows").innerHTML = db.customers
+    .filter(c => c.id !== 1 && (!term || c.name.toLowerCase().includes(term) || c.phone.includes(term)))
+    .map(c => {
+      const invs = db.invoices.filter(i => i.customer === c.id);
+      return { c, visits: invs.length, spent: invs.reduce((s, i) => s + i.total, 0) };
+    })
+    .sort((a, b) => b.spent - a.spent)
+    .map(({ c, visits, spent }) => `<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td>
+      <td>${c.member ? '<span class="badge member">DIU member</span>' : "Regular"}</td>
+      <td class="num">${visits}</td><td class="num">${tk(spent)}</td><td class="num">${c.points}</td></tr>`).join("");
+}
+document.getElementById("add").onsubmit = e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  if (db.customers.some(c => c.phone === f.phone)) return toast("This phone number is already registered");
+  db.customers.push({ id: Math.max(...db.customers.map(c => c.id)) + 1, name: f.name.trim(), phone: f.phone, member: +f.member, points: 0 });
+  Store.save(db); e.target.reset(); render(); toast("Customer registered");
+};
+document.getElementById("q").oninput = render;
+render();
+</script>
+</body>
+</html>

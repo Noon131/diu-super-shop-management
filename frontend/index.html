@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard | DIU Super Shop</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main>
+    <div class="page-head">
+      <div><h1>Dashboard</h1><p>Overview of sales, stock and recent activity</p></div>
+      <a class="btn" href="billing.html">+ New sale</a>
+    </div>
+
+    <section class="grid kpis">
+      <div class="card kpi blue"><div class="label">Total revenue</div><div class="value" id="k-rev"></div><div class="sub" id="k-rev-sub"></div></div>
+      <div class="card kpi green"><div class="label">Invoices</div><div class="value" id="k-inv"></div><div class="sub" id="k-inv-sub"></div></div>
+      <div class="card kpi orange"><div class="label">Products</div><div class="value" id="k-prod"></div><div class="sub" id="k-prod-sub"></div></div>
+      <div class="card kpi red"><div class="label">Need reorder</div><div class="value" id="k-low"></div><div class="sub"><a href="inventory.html?filter=low">View items →</a></div></div>
+    </section>
+
+    <section class="grid two" style="margin-top:18px">
+      <div class="card">
+        <h2>Daily sales</h2>
+        <div class="columns" id="daily"></div>
+        <div class="axis"><span id="d-first"></span><span id="d-last"></span></div>
+      </div>
+      <div class="card">
+        <h2>Low stock alerts</h2>
+        <table><thead><tr><th>Product</th><th class="num">Stock</th><th class="num">Reorder at</th></tr></thead><tbody id="low"></tbody></table>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:18px">
+      <h2>Recent invoices</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Date</th><th>Customer</th><th>Cashier</th><th>Payment</th><th class="num">Total</th></tr></thead>
+          <tbody id="recent"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+renderShell("Dashboard");
+
+const revenue = db.invoices.reduce((s, i) => s + i.total, 0);
+const low = db.products.filter(p => p.stock <= p.reorder);
+document.getElementById("k-rev").textContent = tk(revenue);
+document.getElementById("k-rev-sub").textContent = "Avg basket " + tk(revenue / db.invoices.length);
+document.getElementById("k-inv").textContent = db.invoices.length;
+document.getElementById("k-inv-sub").textContent = db.items.reduce((s, i) => s + i.qty, 0) + " items sold";
+document.getElementById("k-prod").textContent = db.products.length;
+document.getElementById("k-prod-sub").textContent = db.categories.length + " categories";
+document.getElementById("k-low").textContent = low.length;
+
+// daily sales (same as view v_daily_sales)
+const days = {};
+db.invoices.forEach(i => { const d = i.date.slice(0, 10); days[d] = (days[d] || 0) + i.total; });
+const keys = Object.keys(days).sort();
+const max = Math.max(...Object.values(days));
+document.getElementById("daily").innerHTML = keys.map(d =>
+  `<div class="col" style="height:${(days[d] / max) * 100}%" data-tip="${d}: ${tk(days[d])}"></div>`).join("");
+document.getElementById("d-first").textContent = keys[0];
+document.getElementById("d-last").textContent = keys.at(-1);
+
+document.getElementById("low").innerHTML = low.length
+  ? low.sort((a, b) => a.stock - b.stock).map(p =>
+      `<tr><td>${esc(p.name)}</td><td class="num">${p.stock}</td><td class="num">${p.reorder}</td></tr>`).join("")
+  : '<tr><td colspan="3" class="empty">All products are well stocked</td></tr>';
+
+document.getElementById("recent").innerHTML = db.invoices.slice(-8).reverse().map(i => `
+  <tr><td>${i.id}</td><td>${i.date.replace("T", " ")}</td>
+  <td>${esc(byId(db.customers, i.customer)?.name ?? "Walk-in")}</td>
+  <td>${esc(byId(db.employees, i.employee).name)}</td><td>${i.method}</td><td class="num">${tk(i.total)}</td></tr>`).join("");
+</script>
+</body>
+</html>

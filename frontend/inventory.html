@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventory | DIU Super Shop</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main>
+    <div class="page-head">
+      <div><h1>Inventory</h1><p>Products, prices and stock levels</p></div>
+      <button id="toggle-add">+ Add product</button>
+    </div>
+
+    <section class="card" id="add-card" hidden style="margin-bottom:18px">
+      <h2>New product</h2>
+      <form id="add-form" class="form-grid">
+        <label>SKU <input name="sku" required placeholder="ST-006"></label>
+        <label>Name <input name="name" required placeholder="Marker pen"></label>
+        <label>Category <select name="category_id" id="add-cat"></select></label>
+        <label>Cost price <input name="cost" type="number" min="0" step="0.01" required></label>
+        <label>Sell price <input name="price" type="number" min="0" step="0.01" required></label>
+        <label>Stock <input name="stock" type="number" min="0" value="0" required></label>
+        <label>Reorder level <input name="reorder" type="number" min="0" value="10" required></label>
+        <label>&nbsp;<button>Save product</button></label>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <input type="search" id="q" placeholder="Search by name or SKU...">
+        <select id="cat"><option value="">All categories</option></select>
+        <select id="stock">
+          <option value="">Any stock</option><option value="low">Low / out of stock</option><option value="ok">In stock</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th data-sort="sku">SKU</th><th data-sort="name">Product</th><th>Category</th>
+            <th class="num" data-sort="cost">Cost</th><th class="num" data-sort="price">Price</th>
+            <th class="num">Margin</th><th class="num" data-sort="stock">Stock</th><th>Status</th><th></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p id="count" style="color:var(--muted);font-size:.85rem"></p>
+    </section>
+  </main>
+</div>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+renderShell("Inventory");
+const q = document.getElementById("q"), catSel = document.getElementById("cat"), stockSel = document.getElementById("stock");
+const catOptions = db.categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+catSel.insertAdjacentHTML("beforeend", catOptions);
+document.getElementById("add-cat").innerHTML = catOptions;
+if (new URLSearchParams(location.search).get("filter") === "low") stockSel.value = "low";
+
+let sortKey = "sku", sortDir = 1;
+document.querySelectorAll("th[data-sort]").forEach(th => {
+  th.style.cursor = "pointer";
+  th.onclick = () => { sortDir = sortKey === th.dataset.sort ? -sortDir : 1; sortKey = th.dataset.sort; render(); };
+});
+
+function render() {
+  const term = q.value.trim().toLowerCase();
+  const list = db.products.filter(p =>
+    (!term || p.name.toLowerCase().includes(term) || p.sku.toLowerCase().includes(term)) &&
+    (!catSel.value || p.category_id === +catSel.value) &&
+    (!stockSel.value || (stockSel.value === "low" ? p.stock <= p.reorder : p.stock > p.reorder))
+  ).sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * sortDir);
+
+  document.getElementById("rows").innerHTML = list.map(p => `
+    <tr>
+      <td>${esc(p.sku)}</td><td>${esc(p.name)}</td><td>${esc(category(p.category_id))}</td>
+      <td class="num">${tk(p.cost)}</td><td class="num">${tk(p.price)}</td>
+      <td class="num">${(((p.price - p.cost) / p.price) * 100).toFixed(1)}%</td>
+      <td class="num">${p.stock}</td><td>${stockBadge(p)}</td>
+      <td><button class="small ghost" onclick="restock(${p.id})">Restock</button></td>
+    </tr>`).join("") || '<tr><td colspan="9" class="empty">No products match your search</td></tr>';
+  document.getElementById("count").textContent = `Showing ${list.length} of ${db.products.length} products`;
+}
+
+/* Mirrors receiving a purchase_order (trg_po_received) */
+function restock(id) {
+  const p = byId(db.products, id);
+  const n = parseInt(prompt(`How many units of "${p.name}" were received?`, p.reorder * 2), 10);
+  if (!(n > 0)) return;
+  p.stock += n; Store.save(db); render(); toast(`${p.name}: +${n} units`);
+}
+
+document.getElementById("toggle-add").onclick = () => {
+  const card = document.getElementById("add-card"); card.hidden = !card.hidden;
+};
+document.getElementById("add-form").onsubmit = e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  if (db.products.some(p => p.sku.toLowerCase() === f.sku.trim().toLowerCase())) return toast("SKU already exists");
+  if (+f.price < +f.cost) return toast("Sell price is lower than cost price");
+  db.products.push({
+    id: Math.max(...db.products.map(p => p.id)) + 1, sku: f.sku.trim().toUpperCase(), name: f.name.trim(),
+    category_id: +f.category_id, cost: +f.cost, price: +f.price, stock: +f.stock, reorder: +f.reorder
+  });
+  Store.save(db); e.target.reset(); render(); toast("Product added");
+};
+[q, catSel, stockSel].forEach(el => el.addEventListener("input", render));
+render();
+</script>
+</body>
+</html>
