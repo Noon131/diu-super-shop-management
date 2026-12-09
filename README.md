@@ -189,6 +189,14 @@ diu-super-shop-management/
 Department of CSE, Daffodil International University
 [GitHub @Noon131](https://github.com/Noon131) · [Portfolio](https://noon131.github.io)
 
+Repository maintained by **Mubas Sera Noon**: [GitHub @Noon131](https://github.com/Noon131)
+
+📦 **Repository:** <https://github.com/Noon131/diu-super-shop-management>
+
+```bash
+git clone https://github.com/Noon131/diu-super-shop-management.git
+```
+
 ## 📜 License
 
 Released under the [MIT License](LICENSE).
