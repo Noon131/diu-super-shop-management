@@ -78,7 +78,7 @@ main { padding: 22px 30px 40px; min-width: 0; }
 .kpi::before { content: ""; position: absolute; right: 14px; top: 14px; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-size: 1rem; }
 .kpi::after { content: ""; position: absolute; right: -30px; bottom: -40px; width: 120px; height: 120px; border-radius: 50%; opacity: .12; }
 .kpi .label { color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
-.kpi .value { font-size: 1.9rem; font-weight: 800; margin-top: 16px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.kpi .value { white-space: nowrap; font-size: clamp(1.35rem, 2.3vw, 1.9rem); font-weight: 800; margin-top: 16px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .kpi .sub { font-size: .8rem; color: var(--accent); margin-top: 4px; font-weight: 600; }
 .kpi.blue::before { content: "💰"; background: #ccfbf1; } .kpi.blue::after { background: #0f766e; }
 .kpi.green::before { content: "🧾"; background: #dcfce7; } .kpi.green::after { background: #16a34a; }
